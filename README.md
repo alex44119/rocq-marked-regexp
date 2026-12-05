@@ -1,28 +1,38 @@
 # Marked Regular Expressions in Coq/Rocq
 
 ## Description
-The project formalizes a variant of regular expressions in Coq (Rocq), following the paper  
-[*A Play on Regular Expressions* by Fischer, Huch, and Wilke (ICFP 2010)](http://sebfisch.github.io/haskell-regexp/regexp-play.pdf).
+
+The project formalizes a variant of regular expressions in Coq (Rocq), following the paper\
+*[A Play on Regular Expressions](http://sebfisch.github.io/haskell-regexp/regexp-play.pdf)* [by Fischer, Huch, and Wilke (ICFP 2010)](http://sebfisch.github.io/haskell-regexp/regexp-play.pdf).
 
 It includes:
-- A Coq model of regular expressions (`Reg`), marked (`MReg`), and cached (`CMReg`) versions.
-- Verified properties such as correctness of the matcher.
-- Extraction of verified OCaml code for matching strings.
+
+* A Coq model of regular expressions (`Reg`), marked (`MReg`), and cached (`CMReg`) versions.
+* Verified properties such as correctness of the matcher.
+* Extraction of verified OCaml code for matching strings.
+
+## Files
+
+### [Reg.v](theories/Reg.v)
+
+This first file presents the syntax and the semantics we will be using in this project.
+It defines what is a *Regular Expression* (or *regexp* for short), and what it means for a word to be *accepted* by a regexp.
+
+### [RegAccept.v](theories/RegAccept.v)
+### [Util.v](theories/Util.v)
 
 ## Reproducibility
 
 ### Environment
 
-- **OCaml version:** 4.14.0
-- **Rocq version:** 9.0.0
-- **Opam version:** 2.3.0
-- **VS Code extension:** VSRocq (v2.3.2)
-- **Makefile:** GNUMakefile for Rocq 9.0.0 
+* **OCaml version:** 4.14.2
+* **Rocq version:** 9.3.0
+* **Opam version:** 2.3.0
 
 ```bash
 $ rocq --version
-The Rocq Prover, version 9.0.0
-compiled with OCaml 4.14.0
+The Rocq Prover, version 9.3
+compiled with OCaml 4.14.2
 $ opam --version
 2.3.0
 ```
@@ -42,11 +52,8 @@ ROCQ compile theories/Reg.v
 ROCQ compile theories/RegAccept.v
 ```
 
-## Tools
-- [Coq / Rocq](https://coq.inria.fr/)
-- OCaml (for extracted code)
-
 ## License
+
 This project is licensed under the [MIT License](LICENSE).
 
-© 2025 Alex Martinez Rivera
+© 2026 Alex Martinez Rivera

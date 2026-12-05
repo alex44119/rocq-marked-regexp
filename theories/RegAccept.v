@@ -3,195 +3,165 @@
     "A Play on Regular Expressions" — Fischer, Huch, and Wilke (ICFP 2010).
 *)
 
-From Stdlib Require Import Ascii Bool List Arith Nat Lia BinPos BinNat ProofIrrelevance.
+(** The goal of this file is to construct a computational function
+[acceptb (r : regexp) (w : word) : bool] that computes whether a 
+given word is accepted by a given regexp *)
+
+(** The function [acceptb] will be similar to [language_of] but only
+with fully computable components since we must return a boolean. *)
+
+From Stdlib Require Import Bool List Lia.
 From MarkedRegex Require Import Reg Util.
 Import ListNotations. 
+
+(** ** Splitting a word in two *)
+
+(** Given a word [w], the goal of this section 
+is to generate all possible pairs [(w1, w2)] such 
+that [w = w1++w2].
+
+The lemma [splits_iff_valid] shows that the 
+function [generate_all_splits] is both sound and exhaustive.
+*)
 
 Section DefSplit.
 
   Context {A : Type}.
 
-  Definition valid_split (l : list A) :=
-    { lr : list A * list A |
-      fst lr ++ snd lr = l }.
+  Definition is_valid_split (w : list A) (lr : list A * list A) :=
+    fst lr ++ snd lr = w.
 
-  Definition f_split (l : list A) (x : nat)
-    : valid_split l := (exist (fun lr => fst lr ++ snd lr = l) 
-    (firstn x l, skipn x l)
-    (firstn_skipn x l)).
+  Definition f_split (w : list A) (x : nat) := (firstn x w, skipn x w).
 
-  Definition splits_result (l : list A) := 
-    { result : list (valid_split l) |
-      forall x : (valid_split l), In x result}.
+  Definition generate_all_splits (w : list A) :=
+    map (f_split w) (seq 0 (length w + 1)).
 
-  Definition splits (l : list A) : splits_result l.
+  Lemma splits_iff_valid (w : list A) (lr : list A * list A):
+    is_valid_split w lr <-> In lr (generate_all_splits w).
   Proof.
-    refine (exist _ (map (f_split l) (seq 0 (length l + 1))) _).
-    intros. apply in_map_iff. destruct x. exists (length (fst x)).
     split.
-    - apply (sig_proof_irrelevance _ _ proof_irrelevance). simpl.
-      replace l with (fst x ++ snd x).
-      rewrite firstn_length_concat, skipn_length_concat. 
-      destruct x. simpl. reflexivity.
-    - subst l.
-      rewrite in_seq.
+    {
+      intros. apply in_map_iff. destruct lr as [l r]. exists (length l).
       split.
-      + lia.
-      + rewrite length_app. lia.
-  Defined.
+      - unfold f_split.
+        replace w with (l ++ r).
+        rewrite firstn_length_concat, skipn_length_concat. 
+        reflexivity.
+      - apply in_seq.
+        split; try lia.
+        rewrite <- H. rewrite length_app. simpl. lia.
+    }
+    {
+      intros. unfold generate_all_splits in H.
+      apply in_map_iff in H. destruct H as [n [H1 H2]]. 
+      unfold f_split in H1. destruct lr as [l r].
+      unfold is_valid_split. rewrite <- H1. simpl.
+      apply firstn_skipn.
+    }
+  Qed.
 
 End DefSplit.
+
+(** ** Partitioning a word *)
+
+(** Given a word [w], the goal of this section 
+is to generate all possible partitions 
+[(w1, w2, ...,  wn)] such that [w = w1++w2++...++wn].
+
+Then, the lemma [splits_iff_valid] shows that the 
+function [generate_all_splits] is both sound and exhaustive.
+ *)
 
 Section DefParts.
 
   Context {A : Type}.
 
-  Definition valid_ps (l : list A) :=
-    { part : list (list A) |
-      concat part = l /\
-      Forall (fun p => p <> []) part }.
+  Definition is_valid_parts (w : list A) (ps : list (list A)) : Prop :=
+    concat ps = w /\ Forall (fun p => p <> []) ps.
 
-  Definition ps_empty : valid_ps [].
+  (** Put [e] at the front of the first block (or create a block). *)
+  Definition add_in (e : A) (ps : list (list A)) : list (list A) :=
+    match ps with
+    | [] => [[e]]
+    | h :: t => (e :: h) :: t
+    end.
+
+  (** Put [e] in a new block of its own. *)
+  Definition add_out (e : A) (ps : list (list A)) : list (list A) :=
+    [e] :: ps.
+
+  Fixpoint generate_all_parts (w : list A) : list (list (list A)) :=
+    match w with
+    | [] => [[]]
+    | e :: t =>
+        let r := generate_all_parts t in
+        map (add_in e) r ++ map (add_out e) r
+    end.
+
+  Lemma add_in_valid e w ps :
+    is_valid_parts w ps -> is_valid_parts (e :: w) (add_in e ps).
   Proof.
-    refine (exist _ [] _).
-    split. reflexivity. apply Forall_nil.
-  Defined.
+    intros [Hc Hf]. destruct ps as [| h t]; simpl in *.
+    - subst w. split; [reflexivity |].
+      constructor; [discriminate | constructor].
+    - inversion Hf; subst. split.
+      + reflexivity.
+      + constructor; [discriminate | assumption].
+  Qed.
 
-  Definition ps_singleton (e : A) : valid_ps [e].
+  Lemma add_out_valid e w ps :
+    is_valid_parts w ps -> is_valid_parts (e :: w) (add_out e ps).
   Proof.
-    refine (exist _ [[e]] _).
-    split. reflexivity. constructor. compute. intros. inversion H. apply Forall_nil.
-  Defined.
+    intros [Hc Hf]. unfold add_out. split.
+    - simpl. rewrite Hc. reflexivity.
+    - constructor; [discriminate | assumption].
+  Qed.
 
-  Definition add_in (l : list A) (e : A) (ps : valid_ps l) : 
-            valid_ps (e :: l).
+  (** Decomposition of a valid partition of [e :: w]. *)
+  Lemma back_parts e w ps :
+    is_valid_parts (e :: w) ps ->
+    (exists ps', is_valid_parts w ps' /\ ps = add_in e ps')
+    \/ (exists ps', is_valid_parts w ps' /\ ps = add_out e ps').
   Proof.
-    destruct ps as [part Hvalid].
-    case part as [| h t]. 
-
-    - destruct Hvalid. rewrite concat_nil in H. rewrite <- H.  
-      refine (ps_singleton e).
-    - (* Case part = h :: t *)
-      refine (exist _ ((e :: h) :: t) _).
-      destruct Hvalid. rewrite Forall_cons_iff in H0. destruct H0.
-      split.
-      + rewrite concat_cons. rewrite concat_cons in H. rewrite <- app_comm_cons. 
-      rewrite H. reflexivity.
-      + rewrite Forall_cons_iff. split.
-        * compute. intros. inversion H2.
-        * apply H1.
-  Defined.
-
-  Definition add_out (l : list A) (e : A) (ps : valid_ps l) : 
-        valid_ps (e :: l).
-  Proof.
-    destruct ps as [part Hvalid].
-    case part as [| h t]. 
-
-    - (* Case part = [] *)
-      refine (exist _ [[e]] _).
-      destruct Hvalid. split.
-      + rewrite concat_nil in H. rewrite <- H. simpl. reflexivity.
-      + constructor. compute. intros. inversion H1. apply Forall_nil.
-    - (* Case part = h :: t *)
-      refine (exist _ ([e] :: (h :: t)) _).
-      destruct Hvalid. rewrite Forall_cons_iff in H0. destruct H0.
-      split.
-      + rewrite concat_cons. rewrite H. simpl. reflexivity.
-      + rewrite Forall_cons_iff. split.
-        * compute. intros. inversion H2.
-        * rewrite Forall_cons_iff. split. apply H0. apply H1.
-  Defined.
-
-  Lemma back_parts (h : A) (t : list A) (ps : valid_ps (h::t)) :
-            (exists ps' : (valid_ps t), ps = add_in t h ps')
-            \/
-            (exists ps' : (valid_ps t), ps = add_out t h ps').
-  Proof.
-    destruct ps as [part [Hconcat Hforall]].
-    destruct part as [| p rest].
-    - (* impossible: concat [] ≠ h :: t *)
-      simpl in Hconcat. discriminate.
-
-    - destruct p as [| a p'].
-      + (* impossible: empty block *)
-        simpl in Hforall.
-        inversion Hforall; contradiction.
-
-      + simpl in Hconcat.
-        inversion Hconcat; subst a.
-
+    intros [Hc Hf]. destruct ps as [| p rest].
+    - simpl in Hc. discriminate.
+    - inversion Hf as [| ? ? Hp Hrest]; subst.
+      destruct p as [| a p'].
+      + contradiction.
+      + simpl in Hc. injection Hc as Ha Hc'. subst a.
         destruct p' as [| x xs].
-        * (* p = [h] : add_out case *)
-          right. 
-          assert (Forall (fun p : list A => p <> []) ([h] :: rest)) by exact Hforall.
-          rewrite Forall_cons_iff in H. destruct H. clear H. simpl in H1.
-          refine (ex_intro _ _ _).
-          apply (sig_proof_irrelevance _ _ proof_irrelevance).
-          simpl. clear Hconcat.
-          instantiate (1 := (exist _ rest (conj H1 H0))).
-          destruct rest.
-          compute. reflexivity.
-          compute. reflexivity.
-
-        * (* p = h :: _ : add_in case *)
-          left. assert (Forall (fun p : list A => p <> []) ((x :: xs) :: rest)).
-          rewrite Forall_cons_iff in Hforall. destruct Hforall.
-          rewrite Forall_cons_iff. split. symmetry. apply nil_cons. apply H0.
-          rewrite <- concat_cons in H1.
-          refine (ex_intro _ _ _).
-          apply (sig_proof_irrelevance _ _ proof_irrelevance).
-          simpl. 
-          instantiate (1 := (exist _ ((x :: xs) :: rest) (conj H1 H))).
-          destruct rest.
-          compute. reflexivity.
-          compute. reflexivity.
+        * right. exists rest. split.
+          -- split; [simpl in Hc'; assumption | assumption].
+          -- reflexivity.
+        * left. exists ((x :: xs) :: rest). split.
+          -- split.
+             ++ simpl. simpl in Hc'. assumption.
+             ++ constructor; [discriminate | assumption].
+          -- reflexivity.
   Qed.
 
-  Definition parts_result (l : list A) := 
-    { result : list (valid_ps l) |
-      forall x : (valid_ps l), In x result}.
-
-  Definition extend (e : A) (l : list A) (result : parts_result l) :
-    parts_result (e :: l).
+  Lemma parts_iff_valid (w : list A) (ps : list (list A)) :
+    is_valid_parts w ps <-> In ps (generate_all_parts w).
   Proof.
-    destruct l as [| h].
-    - intros. refine (exist _ [ps_singleton e] _).
-      intros. simpl. left. destruct x as [part [Hconcat Hforall]].
-      apply (sig_proof_irrelevance _ _ proof_irrelevance).
-      simpl. symmetry. apply partition_of_singleton_is_singleton; assumption.
-    - refine (exist _ 
-    ((map (add_in (h :: l) e) (proj1_sig result)) 
-    ++ (map (add_out (h :: l) e) (proj1_sig result))) _). intros ps.
-    pose proof (back_parts e (h::l) ps).
-    destruct H as [[x H]|[x H]]. 
-      + destruct result as [result P]. pose proof (P x).
-      apply in_or_app. left. simpl. rewrite in_map_iff.
-      exists x. split.
-        * rewrite H. reflexivity.
-        * apply H0.
-      + destruct result as [result P]. pose proof (P x).
-      apply in_or_app. right. simpl. rewrite in_map_iff.
-      exists x. split.
-        * rewrite H. reflexivity.
-        * apply H0.
+    revert ps. induction w as [| e t IH]; intros ps.
+    - simpl. split.
+      + intros [Hc Hf]. left.
+        destruct ps as [| p rest]; [reflexivity |].
+        inversion Hf; subst. simpl in Hc.
+        apply app_eq_nil in Hc. destruct Hc as [Hp _].
+        contradiction.
+      + intros [H | H]; [| contradiction].
+        subst. split; [reflexivity | constructor].
+    - simpl. rewrite in_app_iff, !in_map_iff. split.
+      + intros H. destruct (back_parts _ _ _ H) as
+          [[ps' [Hv ->]] | [ps' [Hv ->]]].
+        * left. exists ps'. split; [reflexivity |]. apply IH. assumption.
+        * right. exists ps'. split; [reflexivity |]. apply IH. assumption.
+      + intros [[ps' [<- Hin]] | [ps' [<- Hin]]];
+          apply IH in Hin.
+        * apply add_in_valid. assumption.
+        * apply add_out_valid. assumption.
   Qed.
-
-  Definition parts_result_empty : parts_result [].
-  Proof.
-    refine (exist _ [ps_empty] _).
-    intros. destruct x as [x [a H]]. simpl.
-    pose proof ((proj1 (concat_nil_Forall x)) a).
-    pose proof (forall_false_nil x (fun a => a = [])) H0 H.
-    left. apply (sig_proof_irrelevance _ _ proof_irrelevance).
-    simpl. symmetry. apply H1.
-  Qed.
-
-  Fixpoint parts (l : list A) : parts_result l :=
-    match l with 
-      |[] => parts_result_empty
-      |h::t => let prec_parts := parts t in extend h t prec_parts
-      end.
 
 End DefParts.
 
@@ -199,7 +169,7 @@ Section RegAccept.
 
   Context {A : Type}.
 
-  Parameter EqDec : forall x y : A, {x = y} + {x <> y}.
+  Variable EqDec : forall x y : A, {x = y} + {x <> y}.
 
   Definition eqb (x y : A) : bool :=
     if EqDec x y then true else false.
@@ -215,45 +185,38 @@ Section RegAccept.
 
   Infix "=?":= eqb (at level 70).
 
-  Fixpoint acceptb (r : Reg) (w : list A) : bool :=
+  Fixpoint acceptb (r : regexp) (w : word) : bool :=
     match r with
+    | Nil => false
     | Eps =>
         match w with
         | [] => true
         | _  => false
         end
-
     | Sym a =>
         match w with
-        | [b] => a =? b
+        | [b] => eqb a b
         | _   => false
         end
-
     | Alt r1 r2 =>
         acceptb r1 w || acceptb r2 w
-
     | Seq r1 r2 =>
-        let ss := proj1_sig (splits w) in
         existsb
-          (fun s =>
-             let '(w1, w2) := proj1_sig s in
-             acceptb r1 w1 && acceptb r2 w2)
-          ss
-
+          (fun lr => acceptb r1 (fst lr) && acceptb r2 (snd lr))
+          (generate_all_splits w)
     | Rep r' =>
-        let ps := proj1_sig (parts w) in
         existsb
-          (fun p =>
-             let ws := proj1_sig p in
-             forallb (fun wi => acceptb r' wi) ws)
-          ps
+          (fun ws => forallb (fun wi => acceptb r' wi) ws)
+          (generate_all_parts w)
     end.
 
-  Theorem accept_correct (r : Reg) (w : list A) 
+
+  Theorem accept_correct (r : regexp) (w : word) 
       : acceptb r w = true <-> language_of r w.
   Proof.
     revert w.
     induction r; intro w; simpl.
+    - split; intros H; exfalso;inversion H.
     - destruct w; simpl.
       + split; intro; constructor.
       + split; intro H; discriminate H.
@@ -277,12 +240,13 @@ Section RegAccept.
       + intro H.
         apply existsb_exists in H.
         destruct H as [s [Hs Hs_true]].
-        destruct s as [[w1 w2] Hconcat]; simpl in *.
+        destruct s as [w1 w2]. simpl in *.
         apply andb_true_iff in Hs_true.
         destruct Hs_true as [H1 H2].
         exists w1, w2.
         split.
-        * symmetry; exact Hconcat.
+        * symmetry. pose proof ((proj2 (splits_iff_valid w (w1, w2))) Hs).
+        exact H.
         * split.
           -- apply IHr1; exact H1.
           -- apply IHr2; exact H2.
@@ -290,10 +254,10 @@ Section RegAccept.
         destruct H as [w1 [w2 [Hw [H1 H2]]]].
         apply existsb_exists.
         symmetry in Hw.
-        exists (exist _ (w1, w2) Hw).
+        exists (w1, w2).
         split.
-        * pose proof (proj2_sig (splits w)). simpl in H.
-          apply H.
+        * apply (proj1 (splits_iff_valid w (w1, w2))).
+          exact Hw.
         * simpl.
           apply andb_true_iff.
           split.
@@ -303,13 +267,14 @@ Section RegAccept.
       + intro H.
         apply existsb_exists in H.
         destruct H as [p [Hp_in Hp_true]].
-        destruct p as [ws [Hconcat Hnonempty]]; simpl in *.
+        pose proof (proj2 (parts_iff_valid w _) Hp_in) as Hp_in_bis.
+        destruct Hp_in_bis.
 
         rewrite forallb_forall in Hp_true.
 
-        exists ws.
+        exists p.
         split.
-        * exact Hconcat.
+        * exact H.
         * intros wi Hwi.
           apply IHr.
           apply Hp_true.
@@ -317,13 +282,13 @@ Section RegAccept.
       + intro H. apply existsb_exists. destruct H as [ws [Hconcat Hlang]].
         pose proof (concat_clean A w ws Hconcat).
         destruct X as [ws' [H1 [H2 H3]]].
-        exists (exist _ ws' (conj H1 H2)). split.
-        * pose proof (proj2_sig (parts w)). simpl in H. 
-        apply (H (exist _ ws' (conj H1 H2))).
-        * apply forallb_forall. intros. simpl in H.
-        apply IHr. apply Hlang.
-        apply ((proj1 (Forall_forall _ _)) H3).
-        exact H.
+        exists ws'. split.
+        * apply (proj1 (parts_iff_valid w ws')).
+          exact (conj H1 H2).
+        * apply forallb_forall. intros wi Hwi.
+          apply IHr. apply Hlang.
+          apply ((proj1 (Forall_forall _ _)) H3).
+          exact Hwi.
   Qed.
   
   Definition accept_dec (r : Reg) (w : list A)
@@ -336,7 +301,6 @@ Section RegAccept.
     - right.
       intro Hlang.
       apply accept_correct in Hlang.
-      (* Hlang : acceptb EqDec r w = true *)
       rewrite Hb in Hlang.
       discriminate.
   Defined.
